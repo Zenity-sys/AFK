@@ -1854,11 +1854,11 @@ namespace KavrosAfkWarden
             {
                 if (events[i].Sound) sound.Play(events[i].Kind);
             }
-            UpdatePanel(pixels);
+            UpdatePanel(pixels, sampleTime);
             CompanionStatus.Write("running", settings.Paused);
         }
 
-        private void UpdatePanel(bool pixels)
+        private void UpdatePanel(bool pixels, DateTime sampleTime)
         {
             bool alive = selected != IntPtr.Zero && NativeMethods.IsWindow(selected);
             bool closed = clientClosed || (selected != IntPtr.Zero && !NativeMethods.IsWindow(selected));
