@@ -377,8 +377,16 @@ namespace KavrosAfkWarden
         public int? Value;
         public int? Max;
         public bool Stale;
+        private int fullBar;
+        private DateTime? lowSince;
+        private int lowHeld;
 
         public void Push(int? nowCurrent, int? nowMax, DateTime now)
+        {
+            Push(nowCurrent, nowMax, 0, now);
+        }
+
+        public void Push(int? nowCurrent, int? nowMax, int barFill, DateTime now)
         {
             bool valid = nowCurrent != null && nowMax != null && Plausible(nowCurrent.Value, nowMax.Value);
             if (valid && lockedMax.HasValue && nowMax != lockedMax)
@@ -401,7 +409,25 @@ namespace KavrosAfkWarden
             lastGood=now; saw=true; Stale=false;
             int? maxShown = maximum.Push(nowMax);
             if (!lockedMax.HasValue && maxShown.HasValue) lockedMax=maxShown;
+            if (barFill > fullBar) fullBar = barFill;
             int value=nowCurrent.Value;
+            if (Value.HasValue && BarConfirmsDrop(Value.Value, value, barFill))
+            {
+                Value = value;
+                previous = value;
+                previousDirection = -1;
+                current = new StableValue();
+                current.Push(value);
+                lowSince = null;
+                Max = lockedMax != null ? lockedMax : maxShown;
+                return;
+            }
+            if (Value.HasValue && UntrustedDrop(Value.Value, value, barFill, now))
+            {
+                Max = lockedMax != null ? lockedMax : maxShown;
+                return;
+            }
+            lowSince = null;
             int delta=previous.HasValue?value-previous.Value:0;
             int direction=Math.Sign(delta);
             int? agreed=current.Push(value);
@@ -426,6 +452,38 @@ namespace KavrosAfkWarden
             previousDirection=Math.Abs(delta)<=Math.Max(5,nowMax.Value/8)?direction:0;
             previous=value;
             Max = lockedMax != null ? lockedMax : maxShown;
+        }
+
+        // A sudden crash in the digits is ignored while the red bar is still
+        // well filled. With no bar, the low reading has to hold for two seconds.
+        // A bar that has fallen with the text is trusted at once.
+        private bool HugeDrop(int shown, int next)
+        {
+            int drop = shown - next;
+            return drop > Math.Max(80, shown / 3);
+        }
+
+        private bool BarConfirmsDrop(int shown, int next, int barFill)
+        {
+            if (!HugeDrop(shown, next) || fullBar < 8 || barFill <= 0) return false;
+            return barFill * 100 / fullBar < 45;
+        }
+
+        private bool UntrustedDrop(int shown, int next, int barFill, DateTime now)
+        {
+            if (!HugeDrop(shown, next)) return false;
+            if (fullBar >= 8 && barFill > 0)
+            {
+                int fill = barFill * 100 / fullBar;
+                if (fill >= 45) return true;
+                return false;
+            }
+            if (!lowSince.HasValue || next != lowHeld)
+            {
+                lowSince = now;
+                lowHeld = next;
+            }
+            return (now - lowSince.Value).TotalSeconds < 2;
         }
     }
 

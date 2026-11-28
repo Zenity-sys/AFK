@@ -37,6 +37,7 @@ namespace KavrosAfkWarden
                 LiveRead(root);
                 Release026(root);
                 ReadFixes(root);
+                DroppedHp(root);
                 PotionClock();
                 CaptureCost();
                 PanelOrder();
@@ -91,6 +92,69 @@ namespace KavrosAfkWarden
                 var due=eng.Tick(Sample(now.AddSeconds(cfg.AfkSeconds-30),true,false,false,false),cfg);
                 Check(Find(early,"afk")==null && Find(due,"afk")!=null,"warning timing for GM="+gm+" tree="+tree);
             }
+        }
+
+        private static void DroppedHp(string root)
+        {
+            DateTime t = new DateTime(2026, 11, 27, 23, 54, 30, DateTimeKind.Utc);
+            ReadGate gate = new ReadGate();
+            gate.Push(2886, 1040, 81, t);
+            gate.Push(2886, 1040, 81, t.AddSeconds(1));
+            int[] junk = new int[] { 31, 19, 796, 0, 0, 0, 715, 76 };
+            for (int i = 0; i < junk.Length; i++)
+                gate.Push(junk[i], 1040, 81, t.AddSeconds(2 + i));
+            Check(gate.Value == 2886, "a full bar rejects dropped hitpoint digits, got " + (gate.Value == null ? "none" : gate.Value.ToString()));
+            LevelWatch watch = new LevelWatch();
+            WardenSettings settings = new WardenSettings();
+            bool fired = false;
+            for (int i = 0; i < junk.Length; i++)
+            {
+                if (watch.Tick(gate.Value, 1040, true, settings.HpThreshold, true, t.AddSeconds(2 + i), TimeSpan.FromSeconds(20))) fired = true;
+            }
+            Check(!fired && !watch.Low, "three zero reads do not raise a low hitpoint alert");
+            ReadGate real = new ReadGate();
+            real.Push(2800, 1040, 81, t);
+            real.Push(2800, 1040, 81, t.AddSeconds(1));
+            real.Push(200, 1040, 12, t.AddSeconds(2));
+            Check(real.Value == 200, "a drop the bar agrees with is kept, got " + (real.Value == null ? "none" : real.Value.ToString()));
+            Check(watch.Tick(200, 1040, true, settings.HpThreshold, true, t.AddSeconds(3), TimeSpan.FromSeconds(20)) || new LevelWatch().Tick(200, 1040, true, 30, true, t, TimeSpan.Zero), "a real low reading can alert at once");
+            if (string.IsNullOrEmpty(root)) return;
+            string path = Path.Combine(root, "verification", "fixtures", "fixtures-chat", "debug-log-v0241-hp-sac.txt");
+            if (!File.Exists(path)) { Check(false, "missing debug-log-v0241-hp-sac.txt"); return; }
+            ReadGate logged = new ReadGate();
+            LevelWatch loggedWatch = new LevelWatch();
+            bool loggedLow = false;
+            string[] rows = File.ReadAllLines(path);
+            for (int i = 0; i < rows.Length; i++)
+            {
+                if (rows[i].Length < 8) continue;
+                string stamp = rows[i].Substring(0, 8);
+                if (string.CompareOrdinal(stamp, "23:54:25") < 0 || string.CompareOrdinal(stamp, "23:55:03") > 0) continue;
+                int hpAt = rows[i].IndexOf(" hp=");
+                int prayerAt = rows[i].IndexOf(" prayer=");
+                int barAt = rows[i].IndexOf(" lifeBar=");
+                if (hpAt < 0 || prayerAt < hpAt) continue;
+                string hpText = rows[i].Substring(hpAt + 4, prayerAt - (hpAt + 4));
+                int slash = hpText.IndexOf('/');
+                if (slash <= 0) continue;
+                int current, max;
+                if (!int.TryParse(hpText.Substring(0, slash), out current) || !int.TryParse(hpText.Substring(slash + 1), out max)) continue;
+                int width = 0;
+                if (barAt >= 0)
+                {
+                    int size = rows[i].IndexOf('x', barAt);
+                    int space = rows[i].LastIndexOf(' ', size);
+                    if (size > space && space > barAt) int.TryParse(rows[i].Substring(space + 1, size - space - 1), out width);
+                }
+                int hour = 23, minute = 54, second = 37;
+                int.TryParse(stamp.Substring(0, 2), out hour);
+                int.TryParse(stamp.Substring(3, 2), out minute);
+                int.TryParse(stamp.Substring(6, 2), out second);
+                DateTime when = new DateTime(2026, 11, 27, hour, minute, second, DateTimeKind.Utc);
+                logged.Push(current, max, width, when);
+                if (loggedWatch.Tick(logged.Value, logged.Max, true, 30, true, when, TimeSpan.FromSeconds(20))) loggedLow = true;
+            }
+            Check(logged.Value != null && logged.Value.Value >= 2000 && !loggedWatch.Low && !loggedLow, "the 23:54 log keeps the real hitpoints and does not go low, got " + (logged.Value == null ? "none" : logged.Value.ToString()));
         }
 
         private static void ReadFixes(string root)
@@ -2199,7 +2263,7 @@ namespace KavrosAfkWarden
                 Check(next >= at, "notes are newest first, missing " + version);
                 at = next + 1;
             }
-            Check(ReleaseNotes.VersionAt(0) == "v0.2.41" && text.IndexOf("v0.2.29") > text.IndexOf("v0.2.41"), "notes run from this release back to the heading fix");
+            Check(ReleaseNotes.VersionAt(0) == "v0.2.42" && text.IndexOf("v0.2.29") > text.IndexOf("v0.2.42"), "notes run from this release back to the heading fix");
             Check(text.IndexOf("left-click") >= 0, "the notes mention the left click");
             Check(text.IndexOf("What's new") >= 0 && text.IndexOf("points per hour") >= 0, "this release mentions the notes and the hourly rate");
             Check(text.IndexOf("five minutes") >= 0 && text.IndexOf("prayer bars") >= 0, "the notes mention potion cooldown and the bars");
@@ -2304,6 +2368,22 @@ namespace KavrosAfkWarden
             Check(timed.ElapsedSeconds(stamp) == 600 && SacrificeBook.Format(true, timed.SessionGained, timed.SessionCount, timed.ElapsedSeconds(stamp)).IndexOf("3,600/h") >= 0, "ten minutes of points makes an hourly rate");
             timed.ResetSession();
             Check(timed.SessionGained == 0 && timed.SessionCount == 0 && timed.ElapsedSeconds(DateTime.UtcNow) < 60 && timed.Value().IndexOf("\u2014/h") >= 0, "reset restarts the points and the rate timer, got " + timed.Value());
+            SacrificeBook held = new SacrificeBook();
+            DateTime rateAt = new DateTime(2026, 11, 28, 12, 0, 0, DateTimeKind.Utc);
+            held.ResetSession(rateAt, false);
+            held.Seen = true;
+            held.SessionGained = 600;
+            held.SessionCount = 2;
+            held.SetPaused(true, rateAt.AddMinutes(10));
+            double frozen = held.ElapsedSeconds(rateAt.AddMinutes(25));
+            Check(frozen == 600, "paused time is not part of the sacrifice rate, got " + frozen.ToString());
+            string whilePaused = SacrificeBook.Format(true, 600, 2, frozen);
+            string stillPaused = SacrificeBook.Format(true, 600, 2, held.ElapsedSeconds(rateAt.AddMinutes(40)));
+            Check(whilePaused == stillPaused && whilePaused.IndexOf("3,600/h") >= 0, "the rate stays put while paused, got " + whilePaused + " / " + stillPaused);
+            held.SetPaused(false, rateAt.AddMinutes(40));
+            Check(held.ElapsedSeconds(rateAt.AddMinutes(41)) == 660, "resume continues from the active time, got " + held.ElapsedSeconds(rateAt.AddMinutes(41)).ToString());
+            held.ResetSession(rateAt.AddMinutes(41), true);
+            Check(held.ElapsedSeconds(rateAt.AddMinutes(43)) == 0, "a reset while paused starts the minute over");
             string laceration = "] You sacrifice Laceration boots and gain 115 points. You now have 774 total sacrifice\npoints.";
             SacrificeBook first = new SacrificeBook();
             first.Observe(laceration);
@@ -2553,6 +2633,14 @@ namespace KavrosAfkWarden
             }
             SacrificeBook slotLog = ReplaySacrificeLog(File.ReadAllLines(sameSlot), "");
             Check(slotLog.SessionCount == 3 && slotLog.SessionGained == 345 && SacCounts(slotLog.Log) == 3, "the 16:42 log is 3 sacrifices and 345 points, got " + slotLog.SessionCount.ToString() + " " + slotLog.SessionGained.ToString() + " " + slotLog.Log);
+            string skipped = Path.Combine(root, "verification", "fixtures", "fixtures-chat", "debug-log-v0241-hp-sac.txt");
+            if (!File.Exists(skipped))
+            {
+                Check(false, "missing debug-log-v0241-hp-sac.txt");
+                return;
+            }
+            SacrificeBook chain = ReplaySacrificeLog(File.ReadAllLines(skipped), "");
+            Check(chain.SessionCount == 8 && chain.SessionGained == 920 && SacCounts(chain.Log) == 8, "the skipped sacrifice log is 8 sacrifices and 920 points, got " + chain.SessionCount.ToString() + " " + chain.SessionGained.ToString() + " " + chain.Log);
         }
 
         private static SacrificeBook ReplaySacrificeLog(string[] rows, string prefix)
@@ -2998,7 +3086,7 @@ namespace KavrosAfkWarden
 
         private static void Manifest(string root)
         {
-            Check(AppInfo.Version == "0.2.41" && AppInfo.Name == "AFK Warden" && AppInfo.Author == "Zenity", "module identity");
+            Check(AppInfo.Version == "0.2.42" && AppInfo.Name == "AFK Warden" && AppInfo.Author == "Zenity", "module identity");
             if (string.IsNullOrEmpty(root)) return;
             string jsonPath = Path.Combine(root, "companion.module.json");
             string manifestPath = Path.Combine(root, "source", "app.manifest");
@@ -3009,10 +3097,10 @@ namespace KavrosAfkWarden
             }
             string json = File.ReadAllText(jsonPath);
             string manifest = File.ReadAllText(manifestPath);
-            Check(json.IndexOf("\"version\": \"0.2.41\"") >= 0, "public module manifest version");
+            Check(json.IndexOf("\"version\": \"0.2.42\"") >= 0, "public module manifest version");
             Check(json.IndexOf("\"name\": \"AFK Warden\"") >= 0 && json.IndexOf("\"author\": \"Zenity\"") >= 0, "public module manifest name and author");
             Check(json.IndexOf("\"id\": \"afk-warden\"") >= 0, "public module id");
-            Check(manifest.IndexOf("version=\"0.2.41.0\"") >= 0 && manifest.IndexOf("name=\"KavrosAfkWarden\"") >= 0, "assembly manifest version");
+            Check(manifest.IndexOf("version=\"0.2.42.0\"") >= 0 && manifest.IndexOf("name=\"KavrosAfkWarden\"") >= 0, "assembly manifest version");
         }
     }
 }

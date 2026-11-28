@@ -54,6 +54,9 @@ namespace KavrosAfkWarden
         public long SessionGained;
         public int SessionCount;
         public DateTime SessionStarted;
+        private bool paused;
+        private DateTime pauseStart;
+        private double pausedSeconds;
 
         public SacrificeBook()
         {
@@ -74,16 +77,43 @@ namespace KavrosAfkWarden
 
         public void ResetSession()
         {
+            ResetSession(DateTime.UtcNow, paused);
+        }
+
+        public void ResetSession(DateTime now, bool stillPaused)
+        {
             SessionGained = 0;
             SessionCount = 0;
             counts.Length = 0;
             Log = "";
-            SessionStarted = DateTime.UtcNow;
+            SessionStarted = now;
+            pausedSeconds = 0;
+            paused = stillPaused;
+            if (stillPaused) pauseStart = now;
+        }
+
+        public void SetPaused(bool pause, DateTime now)
+        {
+            if (pause == paused) return;
+            if (pause)
+            {
+                paused = true;
+                pauseStart = now;
+                return;
+            }
+            paused = false;
+            double span = (now - pauseStart).TotalSeconds;
+            if (span > 0) pausedSeconds += span;
         }
 
         public double ElapsedSeconds(DateTime now)
         {
-            double seconds = (now - SessionStarted).TotalSeconds;
+            double seconds = (now - SessionStarted).TotalSeconds - pausedSeconds;
+            if (paused)
+            {
+                double span = (now - pauseStart).TotalSeconds;
+                if (span > 0) seconds -= span;
+            }
             if (seconds < 0) seconds = 0;
             return seconds;
         }
@@ -172,19 +202,21 @@ namespace KavrosAfkWarden
                 // A total that matches the last counted total plus the gain is a new
                 // sacrifice, even when chat scrolled it into an older line's slot.
                 // A one-digit or dropped-digit correction of that same slot is not.
-                if (Validates(slot.Hit) || ConfirmedByLater(next, i) || FirstAnchor(slot.Hit))
+                int steps = StepsFor(slot.Hit);
+                if (steps > 0 || ConfirmedByLater(next, i) || FirstAnchor(slot.Hit))
                 {
+                    if (steps < 1) steps = 1;
                     int linked = i + shift;
                     bool sameLine = slot.Counted && linked >= 0 && linked < previous.Count && previous[linked].HeldKnown
-                        && MisreadOf(previous[linked].HeldTotal, slot.Hit.Total);
+                        && slot.Hit.TotalKnown && MisreadOf(previous[linked].HeldTotal, slot.Hit.Total);
                     if (sameLine)
                     {
-                        if (slot.Hit.TotalKnown) Adopt(slot.Hit);
+                        Adopt(slot.Hit);
                         Note(notes, "sac reject reason=same-slot", slot.Hit);
                         TraceLine(trace, "rejected reason=same-slot", slot.Hit);
                         continue;
                     }
-                    Accept(slot, "total");
+                    Accept(slot, "total", steps, true);
                     TraceLine(trace, "counted reason=total", slot.Hit);
                     continue;
                 }
@@ -203,7 +235,7 @@ namespace KavrosAfkWarden
                 }
                 if (slot.Reads >= 2)
                 {
-                    Accept(slot, "position");
+                    Accept(slot, "position", 1, false);
                     TraceLine(trace, "counted reason=position", slot.Hit);
                     continue;
                 }
@@ -325,25 +357,115 @@ namespace KavrosAfkWarden
             return slot;
         }
 
-        private void Accept(Track slot, string reason)
+        private void Accept(Track slot, string reason, int steps, bool trustTotal)
         {
+            if (steps < 1) steps = 1;
             slot.Counted = true;
             long gain = slot.Hit.GainKnown ? slot.Hit.Gain : 0;
-            SessionGained += gain;
-            SessionCount++;
+            long baseTotal = confirmed ? Total : 0;
             Seen = true;
             Show(slot.Hit);
+            for (int s = 1; s <= steps; s++)
+            {
+                SessionGained += gain;
+                SessionCount++;
+                long shown = baseTotal + gain * s;
+                if (slot.Hit.TotalKnown && s == steps) shown = slot.Hit.Total;
+                if (counts.Length > 0) counts.Append(" | ");
+                counts.Append("sac count #").Append(SessionCount.ToString());
+                counts.Append(" reason=").Append(reason);
+                counts.Append(" gain=").Append(gain.ToString());
+                counts.Append(" total=").Append(shown.ToString());
+                if (!slot.Hit.GainKnown) counts.Append(" gain unknown");
+            }
             if (slot.Hit.TotalKnown)
             {
-                if (!confirmed || Validates(slot.Hit)) Adopt(slot.Hit);
+                if (trustTotal || !confirmed) Adopt(slot.Hit);
                 else Remember(slot.Hit.Total);
             }
-            if (counts.Length > 0) counts.Append(" | ");
-            counts.Append("sac count #").Append(SessionCount.ToString());
-            counts.Append(" reason=").Append(reason);
-            counts.Append(" gain=").Append(gain.ToString());
-            counts.Append(" total=").Append(slot.Hit.Total.ToString());
-            if (!slot.Hit.GainKnown) counts.Append(" gain unknown");
+        }
+
+        // 1 when the total is the last one plus this gain, 2 or 3 when a line
+        // was missed in between. 0 when it does not match.
+        private int StepsFor(SacrificeHit hit)
+        {
+            if (!confirmed || !hit.GainKnown || hit.Gain <= 0) return 0;
+            long total = hit.Total;
+            bool known = hit.TotalKnown;
+            if (!known && !RecoverTotal(hit, out total)) return 0;
+            for (int k = 1; k <= 3; k++)
+            {
+                if (!Close(total, Total + hit.Gain * k)) continue;
+                if (!known)
+                {
+                    hit.Total = total;
+                    hit.TotalKnown = true;
+                }
+                return k;
+            }
+            return 0;
+        }
+
+        private bool RecoverTotal(SacrificeHit hit, out long total)
+        {
+            total = 0;
+            string raw = TotalSlice(hit.Text);
+            if (raw.Length == 0) return false;
+            long parsed;
+            if (!FixNumLoose(raw, out parsed) || parsed <= TotalTolerance) return false;
+            for (int k = 1; k <= 3; k++)
+            {
+                if (Close(parsed, Total + hit.Gain * k))
+                {
+                    total = parsed;
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        private static string TotalSlice(string line)
+        {
+            if (line == null) return "";
+            List<Tok> tokens = Tokens(line);
+            int gainAt = Find(tokens, FoldWord("gain"), 0);
+            int have = Find(tokens, FoldWord("have"), gainAt);
+            int now = Find(tokens, FoldWord("now"), gainAt);
+            int anchor = -1;
+            if (have >= 0) anchor = have;
+            if (now >= 0 && (anchor < 0 || now > anchor)) anchor = now;
+            if (anchor < 0) return "";
+            int i = tokens[anchor].End;
+            while (i < line.Length && line[i] == ' ') i++;
+            int begin = i;
+            while (i < line.Length)
+            {
+                char c = line[i];
+                bool num = (c >= '0' && c <= '9') || c == 'I' || c == 'l' || c == 'L' || c == '|' || c == 'A' || c == 'a'
+                    || c == ',' || c == '.' || c == ' ';
+                if (!num) break;
+                i++;
+            }
+            if (i <= begin) return "";
+            return line.Substring(begin, i - begin).Trim();
+        }
+
+        private static bool FixNumLoose(string slot, out long value)
+        {
+            value = 0;
+            if (slot == null || slot.Length == 0) return false;
+            System.Text.StringBuilder digits = new System.Text.StringBuilder();
+            for (int i = 0; i < slot.Length; i++)
+            {
+                char c = slot[i];
+                if (c >= '0' && c <= '9') digits.Append(c);
+                else if (c == 'I' || c == 'l' || c == 'L' || c == '|') digits.Append('1');
+                else if (c == 'A' || c == 'a') digits.Append('4');
+                else if (c == ' ' || c == ',' || c == '.') continue;
+                else return false;
+            }
+            if (digits.Length == 0 || digits.Length > 12) return false;
+            return long.TryParse(digits.ToString(), out value) && value >= 0;
         }
 
         private void Adopt(SacrificeHit hit)
@@ -351,12 +473,6 @@ namespace KavrosAfkWarden
             Total = hit.Total;
             confirmed = true;
             Remember(hit.Total);
-        }
-
-        private bool Validates(SacrificeHit hit)
-        {
-            if (!confirmed || !hit.TotalKnown || !hit.GainKnown) return false;
-            return Close(hit.Total, Total + hit.Gain);
         }
 
         // The first totals of a session confirm each other when each line's

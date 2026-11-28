@@ -153,7 +153,8 @@ namespace KavrosAfkWarden
             paintedTone = Tone;
             paintedDim = Dim;
             using (Brush brush = new SolidBrush(KavrosTheme.Bg)) g.FillRectangle(brush, ClientRectangle);
-            int width = KavrosTheme.DrawPill(g, 0, Height / 2, Pill, Tone, KavrosTheme.Bg);
+            int pill = KavrosTheme.DrawPill(g, 12, Height / 2, Pill, Tone, KavrosTheme.Bg);
+            int textX = 12 + pill + 10;
             Color ink = Dim ? KavrosTheme.TextSoft : KavrosTheme.Text;
             string[] lines = (Value ?? "").Split('\n');
             if (lines.Length > 1)
@@ -161,16 +162,16 @@ namespace KavrosAfkWarden
                 int lineH = Math.Max(1, Height / lines.Length);
                 Font lineFont = KavrosTheme.Ui(9F, false);
                 for (int i = 0; i < lines.Length; i++)
-                    TextRenderer.DrawText(g, lines[i], lineFont, new Rectangle(width + 10, i * lineH, Math.Max(1, Width - width - 12), lineH), ink, KavrosTheme.Bg, TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding | TextFormatFlags.SingleLine);
+                    TextRenderer.DrawText(g, lines[i], lineFont, new Rectangle(textX, i * lineH, Math.Max(1, Width - textX - 12), lineH), ink, KavrosTheme.Bg, TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding | TextFormatFlags.SingleLine);
                 return;
             }
             if (!ColorParts)
             {
-                TextRenderer.DrawText(g, Value, KavrosTheme.Ui(9F, false), new Rectangle(width + 10, 0, Math.Max(1, Width - width - 12), Height), ink, KavrosTheme.Bg, TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding | TextFormatFlags.SingleLine);
+                TextRenderer.DrawText(g, Value, KavrosTheme.Ui(9F, false), new Rectangle(textX, 0, Math.Max(1, Width - textX - 12), Height), ink, KavrosTheme.Bg, TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding | TextFormatFlags.SingleLine);
                 return;
             }
             string[] parts = (Value ?? "").Split(new string[] { " · " }, StringSplitOptions.None);
-            int x = width + 10;
+            int x = textX;
             Font font = KavrosTheme.Ui(9F, false);
             for (int i = 0; i < parts.Length; i++)
             {
@@ -253,7 +254,9 @@ namespace KavrosAfkWarden
             collapse.Click += delegate { SetCollapsed(!collapsed); };
             Controls.Add(collapse);
             LayoutHeader();
-            Resize += delegate { LayoutHeader(); };
+            Resize += delegate { LayoutHeader(); RepaintAll(); };
+            Activated += delegate { RepaintAll(); };
+            VisibleChanged += delegate { if (Visible) RepaintAll(); };
             note.SetBounds(12, 40, 376, 22);
             note.ForeColor = KavrosTheme.TextSoft;
             note.Font = KavrosTheme.Ui(8.5F, false);
@@ -437,16 +440,17 @@ namespace KavrosAfkWarden
                 int pillW = TextRenderer.MeasureText("Sacrifice", rowFont).Width + 48;
                 panelW = Math.Max(panelW, pillW + sampleW + resetW + 36);
                 int textW = panelW - 24;
-                note.SetBounds(12, 40, textW, 22);
-                Idle.SetBounds(12, idleY, textW, rowH);
-                Hp.SetBounds(12, hpY, textW, rowH);
-                Prayer.SetBounds(12, prayerY, textW, rowH);
-                Potion.SetBounds(12, potionY, textW, rowH);
-                Sacrifice.SetBounds(12, sacY, Math.Max(40, textW - resetW - 8), sacH);
+                int rowW = panelW;
+                note.SetBounds(12, 40, Math.Max(40, rowW - 12), 22);
+                Idle.SetBounds(0, idleY, rowW, rowH);
+                Hp.SetBounds(0, hpY, rowW, rowH);
+                Prayer.SetBounds(0, prayerY, rowW, rowH);
+                Potion.SetBounds(0, potionY, rowW, rowH);
+                Sacrifice.SetBounds(0, sacY, Math.Max(40, rowW - resetW - 8), sacH);
                 sacrificeReset.SetBounds(12 + textW - resetW, sacY + Math.Max(0, (sacH - rowH) / 2), resetW, rowH);
-                Afk.SetBounds(12, afkY, textW, rowH);
+                Afk.SetBounds(0, afkY, rowW, rowH);
                 metricsHint.Visible = hintWanted && !collapsed;
-                metricsHint.SetBounds(12, hintY, textW, Math.Max(1, hintH));
+                metricsHint.SetBounds(12, hintY, Math.Max(40, rowW - 12), Math.Max(1, hintH));
                 int buttonW = Math.Max(120, (textW - 8) / 2);
                 pause.SetBounds(12, buttonY, buttonW, 28);
                 exit.SetBounds(12 + buttonW + 8, buttonY, buttonW, 28);
@@ -467,6 +471,25 @@ namespace KavrosAfkWarden
         {
             base.OnDpiChanged(e);
             LayoutFoot();
+        }
+
+        protected override void OnPaintBackground(PaintEventArgs e)
+        {
+            using (Brush brush = new SolidBrush(KavrosTheme.Bg))
+                e.Graphics.FillRectangle(brush, ClientRectangle);
+        }
+
+        private bool repainting;
+        private void RepaintAll()
+        {
+            if (repainting) return;
+            repainting = true;
+            try
+            {
+                Invalidate(true);
+                if (IsHandleCreated && Visible) Refresh();
+            }
+            finally { repainting = false; }
         }
 
         private void LayoutHeader()
@@ -636,7 +659,7 @@ namespace KavrosAfkWarden
             panel.SettingsRequested += delegate { ShowSettings(); };
             panel.ExitRequested += Exit;
             panel.PauseRequested += delegate { pause.Checked = !pause.Checked; };
-            panel.SacrificeReset += delegate { sacrifice.ResetSession(); };
+            panel.SacrificeReset += delegate { sacrifice.ResetSession(DateTime.UtcNow, settings.Paused); };
             panel.NotesDismissed += delegate
             {
                 settings.SeenNotes = AppInfo.Version;
@@ -1769,7 +1792,7 @@ namespace KavrosAfkWarden
             if(newCapture)lastFrame=grab.FrameTime;
             if (freshFrame)
             {
-                hpGate.Push(lastHud.Hp, lastHud.HpMax, sampleTime);
+                hpGate.Push(lastHud.Hp, lastHud.HpMax, lastHud.LifeBar.Width, sampleTime);
                 prayerGate.Push(lastHud.Prayer, lastHud.PrayerMax, sampleTime);
             }
             else
@@ -1897,6 +1920,7 @@ namespace KavrosAfkWarden
             panel.Sacrifice.Pill = "Sacrifice";
             panel.Sacrifice.Tone = PillTone.Example;
             panel.Sacrifice.Dim = true;
+            sacrifice.SetPaused(settings.Paused, sampleTime);
             panel.Sacrifice.Value = sacrifice.Value();
             panel.ShowSacrificeReset(sacrifice.Seen);
             panel.Sacrifice.Commit();
