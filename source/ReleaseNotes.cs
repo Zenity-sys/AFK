@@ -13,6 +13,7 @@ namespace KavrosAfkWarden
     {
         private static readonly ReleaseNote[] notes = new ReleaseNote[]
         {
+            Note("v0.2.43", "The panel shows how long this session has run. It pauses with Warden and starts over on Reset."),
             Note("v0.2.42", "The panel redraws fully after you alt-tab. Pausing freezes points per hour. A dropped digit no longer looks like low hitpoints, and a missed sacrifice line is still counted."),
             Note("v0.2.41", "What's new stays inside the panel. The RuneMetrics reminder hides once your XP total is found."),
             Note("v0.2.40", "Launch with --no-tray to run without a system tray icon."),

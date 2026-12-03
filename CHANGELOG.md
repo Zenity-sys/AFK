@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.43
+
+- The panel shows how long this session has run. It pauses with Warden and starts over on Reset.
+
 ## 0.2.42
 
 - The panel redraws fully after you alt-tab. Pausing freezes points per hour. A dropped digit no longer looks like low hitpoints, and a missed sacrifice line is still counted.

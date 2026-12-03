@@ -201,6 +201,7 @@ namespace KavrosAfkWarden
         internal readonly StatusRow Prayer = new StatusRow();
         internal readonly StatusRow Potion = new StatusRow();
         internal readonly StatusRow Sacrifice = new StatusRow();
+        internal readonly StatusRow Session = new StatusRow();
         internal readonly StatusRow Afk = new StatusRow();
         private readonly OpaqueButton sacrificeReset = new OpaqueButton();
         private bool sacrificeResetWanted;
@@ -270,6 +271,10 @@ namespace KavrosAfkWarden
             Potion.ColorParts = true;
             Place(Sacrifice, 194);
             Sacrifice.Dim = true;
+            Session.Pill = "Session";
+            Session.Tone = PillTone.Ok;
+            Session.Value = "0m 00s";
+            Place(Session, 242);
             sacrificeReset.Text = "Reset";
             sacrificeReset.Tone = ButtonTone.Ghost;
             sacrificeReset.Surface = KavrosTheme.Bg;
@@ -341,7 +346,7 @@ namespace KavrosAfkWarden
             collapsed = value;
             collapse.Text = collapsed ? "+" : "-";
             note.Visible = !collapsed;
-            Idle.Visible = Hp.Visible = Prayer.Visible = Potion.Visible = Sacrifice.Visible = Afk.Visible = !collapsed;
+            Idle.Visible = Hp.Visible = Prayer.Visible = Potion.Visible = Sacrifice.Visible = Session.Visible = Afk.Visible = !collapsed;
             sacrificeReset.Visible = !collapsed && sacrificeResetWanted;
             pause.Visible = exit.Visible = !collapsed;
             LayoutFoot();
@@ -433,7 +438,8 @@ namespace KavrosAfkWarden
                 int prayerY = hpY + rowH + 4;
                 int potionY = prayerY + rowH + 4;
                 int sacY = potionY + rowH + 4;
-                int afkY = sacY + sacH + 4;
+                int sessionY = sacY + sacH + 4;
+                int afkY = sessionY + rowH + 4;
                 int resetW = Math.Max(64, TextRenderer.MeasureText("Reset", rowFont).Width + 18);
                 string sample = "1,470 this session · 6 sacrifices · 12,345/h";
                 int sampleW = TextRenderer.MeasureText(sample, rowFont).Width;
@@ -448,6 +454,7 @@ namespace KavrosAfkWarden
                 Potion.SetBounds(0, potionY, rowW, rowH);
                 Sacrifice.SetBounds(0, sacY, Math.Max(40, rowW - resetW - 8), sacH);
                 sacrificeReset.SetBounds(12 + textW - resetW, sacY + Math.Max(0, (sacH - rowH) / 2), resetW, rowH);
+                Session.SetBounds(0, sessionY, rowW, rowH);
                 Afk.SetBounds(0, afkY, rowW, rowH);
                 metricsHint.Visible = hintWanted && !collapsed;
                 metricsHint.SetBounds(12, hintY, Math.Max(40, rowW - 12), Math.Max(1, hintH));
@@ -1924,6 +1931,10 @@ namespace KavrosAfkWarden
             panel.Sacrifice.Value = sacrifice.Value();
             panel.ShowSacrificeReset(sacrifice.Seen);
             panel.Sacrifice.Commit();
+            panel.Session.Pill = "Session";
+            panel.Session.Tone = PillTone.Ok;
+            panel.Session.Value = SacrificeBook.ElapsedText(sacrifice.ElapsedSeconds(sampleTime));
+            panel.Session.Commit();
             panel.Afk.Commit();
         }
 

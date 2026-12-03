@@ -123,6 +123,19 @@ namespace KavrosAfkWarden
             return Format(Seen, SessionGained, SessionCount, ElapsedSeconds(DateTime.UtcNow));
         }
 
+        // Under an hour the row shows minutes and seconds. After that it shows hours and minutes.
+        public static string ElapsedText(double elapsedSeconds)
+        {
+            if (double.IsNaN(elapsedSeconds) || double.IsInfinity(elapsedSeconds) || elapsedSeconds < 0) elapsedSeconds = 0;
+            if (elapsedSeconds > 35999999d) elapsedSeconds = 35999999d;
+            long whole = (long)elapsedSeconds;
+            long hours = whole / 3600;
+            long minutes = (whole % 3600) / 60;
+            long seconds = whole % 60;
+            if (hours >= 1) return hours.ToString() + "h " + minutes.ToString("00") + "m";
+            return minutes.ToString() + "m " + seconds.ToString("00") + "s";
+        }
+
         public static string Format(bool seen, long gained, int count, double elapsedSeconds)
         {
             if (!seen) return "\u2014";

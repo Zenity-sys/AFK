@@ -1662,6 +1662,7 @@ namespace KavrosAfkWarden
             BarAnchor();
             ChatFresh();
             SacrificeCases(root);
+            SessionClock();
             ReleaseNoteCases();
             string[] chatter = new string[] {
                 "-a ALL CHAT",
@@ -2263,13 +2264,35 @@ namespace KavrosAfkWarden
                 Check(next >= at, "notes are newest first, missing " + version);
                 at = next + 1;
             }
-            Check(ReleaseNotes.VersionAt(0) == "v0.2.42" && text.IndexOf("v0.2.29") > text.IndexOf("v0.2.42"), "notes run from this release back to the heading fix");
+            Check(ReleaseNotes.VersionAt(0) == "v0.2.43" && text.IndexOf("v0.2.29") > text.IndexOf("v0.2.43"), "notes run from this release back to the heading fix");
             Check(text.IndexOf("left-click") >= 0, "the notes mention the left click");
             Check(text.IndexOf("What's new") >= 0 && text.IndexOf("points per hour") >= 0, "this release mentions the notes and the hourly rate");
             Check(text.IndexOf("five minutes") >= 0 && text.IndexOf("prayer bars") >= 0, "the notes mention potion cooldown and the bars");
             Check(text.IndexOf("two seconds") >= 0 && text.IndexOf("RuneMetrics") >= 0 && text.IndexOf("Reset") >= 0, "the notes mention chat, the reminder and Reset");
             Check(text.IndexOf("headings") >= 0, "the notes mention the settings headings");
             Check(ReleaseNotes.Unseen("", AppInfo.Version) && ReleaseNotes.Unseen("0.2.36", AppInfo.Version) && !ReleaseNotes.Unseen(AppInfo.Version, AppInfo.Version), "notes show once for a new version");
+        }
+
+        private static void SessionClock()
+        {
+            DateTime start = new DateTime(2026, 12, 3, 16, 0, 0, DateTimeKind.Utc);
+            SacrificeBook clock = new SacrificeBook();
+            clock.ResetSession(start, false);
+            Check(clock.ElapsedSeconds(start) == 0 && SacrificeBook.ElapsedText(0) == "0m 00s", "a new session starts at 0m 00s");
+            Check(SacrificeBook.ElapsedText(clock.ElapsedSeconds(start.AddSeconds(5))) == "0m 05s", "five seconds reads 0m 05s, got " + SacrificeBook.ElapsedText(clock.ElapsedSeconds(start.AddSeconds(5))));
+            Check(SacrificeBook.ElapsedText(clock.ElapsedSeconds(start.AddMinutes(12).AddSeconds(5))) == "12m 05s", "twelve minutes reads 12m 05s");
+            Check(SacrificeBook.ElapsedText(clock.ElapsedSeconds(start.AddHours(1).AddMinutes(23).AddSeconds(40))) == "1h 23m", "an hour and twenty-three minutes drops the seconds");
+            clock.SetPaused(true, start.AddMinutes(12).AddSeconds(5));
+            double held = clock.ElapsedSeconds(start.AddMinutes(20));
+            Check(held == 725 && SacrificeBook.ElapsedText(held) == "12m 05s", "paused time is left out of the session clock, got " + held.ToString() + " " + SacrificeBook.ElapsedText(held));
+            clock.SetPaused(false, start.AddMinutes(20));
+            Check(SacrificeBook.ElapsedText(clock.ElapsedSeconds(start.AddMinutes(20).AddSeconds(10))) == "12m 15s", "resume continues from the active time");
+            DateTime resetAt = start.AddMinutes(21);
+            clock.ResetSession(resetAt, false);
+            Check(clock.ElapsedSeconds(resetAt.AddSeconds(8)) == 8 && SacrificeBook.ElapsedText(clock.ElapsedSeconds(resetAt.AddSeconds(8))) == "0m 08s", "reset starts the session clock over");
+            clock.SetPaused(true, resetAt.AddSeconds(8));
+            clock.ResetSession(resetAt.AddSeconds(8), true);
+            Check(clock.ElapsedSeconds(resetAt.AddMinutes(5)) == 0 && SacrificeBook.ElapsedText(clock.ElapsedSeconds(resetAt.AddMinutes(5))) == "0m 00s", "a reset while paused stays at zero until time is running again");
         }
 
         private static void SacrificeCases(string root)
@@ -3086,7 +3109,7 @@ namespace KavrosAfkWarden
 
         private static void Manifest(string root)
         {
-            Check(AppInfo.Version == "0.2.42" && AppInfo.Name == "AFK Warden" && AppInfo.Author == "Zenity", "module identity");
+            Check(AppInfo.Version == "0.2.43" && AppInfo.Name == "AFK Warden" && AppInfo.Author == "Zenity", "module identity");
             if (string.IsNullOrEmpty(root)) return;
             string jsonPath = Path.Combine(root, "companion.module.json");
             string manifestPath = Path.Combine(root, "source", "app.manifest");
@@ -3097,10 +3120,10 @@ namespace KavrosAfkWarden
             }
             string json = File.ReadAllText(jsonPath);
             string manifest = File.ReadAllText(manifestPath);
-            Check(json.IndexOf("\"version\": \"0.2.42\"") >= 0, "public module manifest version");
+            Check(json.IndexOf("\"version\": \"0.2.43\"") >= 0, "public module manifest version");
             Check(json.IndexOf("\"name\": \"AFK Warden\"") >= 0 && json.IndexOf("\"author\": \"Zenity\"") >= 0, "public module manifest name and author");
             Check(json.IndexOf("\"id\": \"afk-warden\"") >= 0, "public module id");
-            Check(manifest.IndexOf("version=\"0.2.42.0\"") >= 0 && manifest.IndexOf("name=\"KavrosAfkWarden\"") >= 0, "assembly manifest version");
+            Check(manifest.IndexOf("version=\"0.2.43.0\"") >= 0 && manifest.IndexOf("name=\"KavrosAfkWarden\"") >= 0, "assembly manifest version");
         }
     }
 }

@@ -293,7 +293,8 @@ namespace KavrosAfkWarden
             int rowH = Math.Max(28, lineHeight + 8);
             int sacH = lineHeight * 2 + 10;
             int sacY = 66 + (rowH + 4) * 4;
-            int afkY = sacY + sacH + 4;
+            int sessionY = sacY + sacH + 4;
+            int afkY = sessionY + rowH + 4;
             return afkY + rowH;
         }
 
